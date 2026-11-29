@@ -1,0 +1,12 @@
+{
+  "name": "htn-nexus-cloud-preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "mkdir -p dist && cp cloud-preview/index.html cloud-preview/style.css dist/ && esbuild cloud-preview/main.ts --bundle --platform=browser --target=es2022 --minify --outfile=dist/app.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
