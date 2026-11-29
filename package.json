@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "mkdir -p dist && cp cloud-preview/index.html cloud-preview/style.css dist/ && esbuild cloud-preview/main.ts --bundle --platform=browser --target=es2022 --minify --outfile=dist/app.js"
+    "build": "mkdir -p dist && cp cloud-preview/index.html cloud-preview/style.css dist/ && esbuild cloud-preview/main.ts --bundle --platform=browser --target=es2022 --minify --outfile=dist/app.js && mkdir -p dist/app && cp app/index.html app/style.css dist/app/ && esbuild app/main.ts --bundle --platform=browser --target=es2022 --minify --outfile=dist/app/app.js"
   },
   "devDependencies": {
     "esbuild": "0.25.12"

@@ -20,7 +20,7 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npm run build
-      - run: test -s dist/index.html && test -s dist/app.js && test -s dist/style.css
+      - run: test -s dist/index.html && test -s dist/app.js && test -s dist/style.css && test -s dist/app/index.html && test -s dist/app/app.js && test -s dist/app/style.css
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
