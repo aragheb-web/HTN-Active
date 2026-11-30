@@ -36,6 +36,46 @@ async function signin(form:HTMLFormElement){if(busy)return;busy=true;clearNote()
  }catch(err:any){if(g!==generation)return;const hadAuth=!!session;logout();notify(hadAuth?"الحساب ليس مصرحًا له أو تعذر التحقق من الصلاحية | Account not authorized or authorization check failed":"تعذر تسجيل الدخول. تحقق من تفعيل حساب البرنامج وكلمة المرور | Sign-in failed. Check account activation and password.",true);}
  finally{if(g===generation)busy=false;if(button.isConnected)button.disabled=false;}
 }
+// Accept Supabase invitation or recovery sessions without persisting tokens.
+let setupEmail="";
+function setupForm(kind:string,email:string){
+ setupEmail=email;
+ root.innerHTML='<section class="login"><div class="eyebrow">HTN NEXUS / ACCOUNT ACTIVATION</div><h1>'+bi(kind==="recovery"?"إعادة تعيين كلمة المرور":"تفعيل حسابك",kind==="recovery"?"Reset password":"Activate your account")+'</h1><p>'+bi("تأكد أن هذا هو بريدك الإلكتروني قبل المتابعة.","Make sure this is your own email before proceeding.")+'</p><p><strong>'+e(email)+'</strong></p><form id="setup-password"><div><label for="new-password">'+bi("كلمة مرور جديدة للبرنامج","New application password")+'</label><input type="password" id="new-password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></div><div><label for="confirm-password">'+bi("تأكيد كلمة المرور","Confirm password")+'</label><input type="password" id="confirm-password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="128"></div><label class="check"><input type="checkbox" name="own" required>'+bi("هذا بريدي الإلكتروني","This is my own email address")+'</label><button type="submit" class="full">'+bi("حفظ كلمة المرور","Save password")+'</button><button type="button" class="secondary" data-action="signout">'+bi("إلغاء","Cancel")+'</button></form><p class="muted">'+bi("استخدم كلمة مرور مستقلة لا تقل عن 12 حرفًا. لا تستخدم كلمة مرور بريد العمل.","Use a separate password of at least 12 characters, not your work email password.")+'</p></section>';
+}
+async function start(){
+ const url=new URL(location.href),h=new URLSearchParams(url.hash.slice(1)),kind=h.get("type")||url.searchParams.get("type"),token=h.get("access_token"),hash=url.searchParams.get("token_hash");
+ if(!(token||hash||h.has("error")||h.has("error_code")||url.searchParams.has("error")||url.searchParams.has("error_code")||kind==="invite"||kind==="recovery")){login();return;}
+ history.replaceState(null,"",url.pathname);
+ if(!["invite","recovery"].includes(kind||"")||h.has("error")||url.searchParams.has("error")||(!token&&!hash)){
+  login();notify("الرابط غير صالح أو منتهي. اطلب دعوة أو رابط استعادة جديدًا من مسؤول النظام | Invalid or expired link. Ask your administrator for a fresh link.",true);return;
+ }
+ busy=true;const g=++generation;
+ try{
+  let access=token;
+  if(!access&&hash){const res=await api("/auth/v1/verify",{type:kind,token_hash:hash});access=res?.access_token;}
+  if(!access||g!==generation)throw Error("No verified session");
+  const u=await api("/auth/v1/user",undefined,access,"GET");
+  if(!u?.id||!u?.email||!u?.email_confirmed_at||g!==generation)throw Error("Invalid identity");
+  const st=await api("/rest/v1/rpc/htn_state",{p_day:null},access);
+  if(!st?.me?.id||g!==generation)throw Error("Not authorized");
+  session={access_token:access};expiry=Date.now()+Math.min(900,Number(h.get("expires_in"))||900)*1000;setupForm(kind!,u.email);
+ }catch{if(g===generation){logout();notify("تعذر قبول الدعوة أو أن الحساب غير مصرح به. اطلب رابطًا جديدًا وتأكد من إضافة بريدك في موارد النظام | Invitation expired or account unauthorized. Ask for a fresh link and verify your resource registration.",true);}}
+ finally{if(g===generation)busy=false;}
+}
+async function setupPassword(form:HTMLFormElement){
+ if(busy||!session)return;
+ const d=new FormData(form),p=String(d.get("password")||""),c=String(d.get("confirm")||"");
+ if(p!==c||p.length<12||!d.has("own")){notify("تأكد من البريد وتطابق كلمتي المرور | Verify your email and matching passwords",true);return;}
+ if(Date.now()>=expiry){logout("انتهت صلاحية الرابط | Link expired");return;}
+ const g=generation;busy=true;clearNote();const b=form.querySelector("button")!;b.disabled=true;
+ try{
+  await api("/auth/v1/user",{password:p},session.access_token,"PUT");
+  if(g!==generation)return;const email=setupEmail;setupEmail="";
+  logout("تم حفظ كلمة المرور. سجل الدخول الآن | Password saved. Sign in now.");
+  const el=document.getElementById("email") as HTMLInputElement|null;if(el)el.value=email;
+ }catch{if(g===generation)notify("تعذر حفظ كلمة المرور. اختر كلمة قوية أو اطلب رابطًا جديدًا | Password update failed. Choose a strong password or request a new link.",true);}
+ finally{if(g===generation)busy=false;if(b.isConnected)b.disabled=false;}
+}
 const btn=(ar:string,en:string,action:string,id="",cl="secondary")=>'<button type="button" class="'+cl+'" data-action="'+e(action)+'" data-id="'+e(id)+'">'+bi(ar,en)+'</button>';
 const opt=(v:string,l:string)=>'<option value="'+e(v)+'">'+e(l)+'</option>';
 const field=(ar:string,en:string,html:string,wide=false)=>'<div class="'+(wide?"wide":"")+'"><label>'+bi(ar,en)+'</label>'+html+'</div>';
@@ -89,7 +129,7 @@ async function act(action:string,data:any){if(busy||!session)return;busy=true;cl
  catch(err:any){if(g!==generation)return;if(err.status===401){logout("انتهت الجلسة | Session expired");return;}notify("تعذر تنفيذ الإجراء | Action rejected: "+String(err.message||"Request failed").slice(0,250),true);}
  finally{if(g===generation){busy=false;root.querySelectorAll("button,input,select,textarea").forEach((el:any)=>el.disabled=false);}}
 }
-document.addEventListener("submit",async ev=>{ev.preventDefault();const f=ev.target as HTMLFormElement;if(f.id==="signin"){await signin(f);return;}if(!f.dataset.form||!state)return;const d=new FormData(f),a=f.dataset.form,p:any=Object.fromEntries(d.entries());if(a==="request"){p.day=state.day;p.headcount=Number(p.headcount);p.transport=d.has("transport");p.permit=d.has("permit");}if(a==="add_member")p.skills=String(p.skills||"").split(",").map((v:string)=>v.trim()).filter(Boolean);if(a==="add_vehicle")p.seats=Number(p.seats);if(a==="allocate")p.request_id=f.dataset.id;await act(a,p);});
+document.addEventListener("submit",async ev=>{ev.preventDefault();const f=ev.target as HTMLFormElement;if(f.id==="setup-password"){await setupPassword(f);return;}if(f.id==="signin"){await signin(f);return;}if(!f.dataset.form||!state)return;const d=new FormData(f),a=f.dataset.form,p:any=Object.fromEntries(d.entries());if(a==="request"){p.day=state.day;p.headcount=Number(p.headcount);p.transport=d.has("transport");p.permit=d.has("permit");}if(a==="add_member")p.skills=String(p.skills||"").split(",").map((v:string)=>v.trim()).filter(Boolean);if(a==="add_vehicle")p.seats=Number(p.seats);if(a==="allocate")p.request_id=f.dataset.id;await act(a,p);});
 document.addEventListener("click",async ev=>{const b=(ev.target as HTMLElement).closest("button");if(!b)return;if(b.dataset.tab&&state&&!busy){tab=b.dataset.tab;render();return;}const a=b.dataset.action,id=b.dataset.id||"";if(a==="signout"){logout("تم تسجيل الخروج | Signed out");return;}if(!a||!state||busy)return;if(a==="refresh"){clearNote();try{await load(state.day)}catch{notify("تعذر التحديث | Refresh failed",true)}return;}
  if(a==="approve"){if(confirm("اعتماد الخطة رسميًا؟ | Approve this plan?"))await act(a,{day:id});}
  else if(a==="open_revision"){const reason=prompt("سبب المراجعة | Revision reason")?.trim();if(reason)await act(a,{day:id,reason});}
@@ -101,4 +141,4 @@ document.addEventListener("click",async ev=>{const b=(ev.target as HTMLElement).
 });
 document.addEventListener("change",async ev=>{const el=ev.target as HTMLInputElement;if(el.id==="day"&&el.value&&!busy&&state){try{await load(el.value)}catch{notify("تعذر تحميل اليوم | Unable to load date",true)}}});
 window.setInterval(()=>{if(session&&Date.now()>=expiry)logout("انتهت الجلسة | Session expired");},30000);
-login();
+void start();
